@@ -54,7 +54,7 @@
 	url = https://github.com/opensimrt-ros/moveit_human.git
 [submodule "osrt_ros"]
 	path = osrt_ros
-	url = https://github.com/opensimrt-ros/osrt_ros.git
+	url = https://github.com/rosopensimrt/osrt_ros.git
 [submodule "test_osrt_ros"]
 	path = test_osrt_ros
 	url = https://github.com/opensimrt-ros/test_osrt_ros.git
@@ -87,7 +87,7 @@
 	url = https://github.com/opensimrt-ros/acquisition_of_raw_data.git
 [submodule "acquisition_state_machines/acquisition_fb_behaviors"]
 	path = acquisition_state_machines/acquisition_fb_behaviors
-	url = https://github.com/opensimrt-ros/acquisition_fb_behaviors.git
+	url = https://github.com/rosopensimrt/acquisition_fb_behaviors.git
 [submodule "insoles/insole_republisher"]
 	path = insoles/insole_republisher
 	url = https://github.com/opensimrt-ros/insole_republisher.git
