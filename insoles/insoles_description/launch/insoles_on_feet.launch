@@ -15,6 +15,14 @@
 	
 	<arg name="insole_lateral_foot_displacement"		value="$(eval arg('scale')/100)"/>
 	
+	<!-- INSOLE PLACEMENT (proposed, 2026-11-12): true = foot->foot_center computed from the model geometry
+	     (insole_placement_from_model.py, offline mapping rule: heel at the mesh heel, centred on the sole).
+	     false = old fixed offset (insole_length/2.25, -insole_distance_from_foot, +-scale/100). -->
+	<arg name="placement_from_model"	default="true"/>
+	<arg name="model_file"			default=""/> <!-- empty: node uses /rqt_acquisition/model_path -->
+	<arg name="heel_cop1"			default="-0.426"/>
+	<arg name="insole_below_sole"		default="0.0"/>
+
 	<arg name="tf_publisher_pkg"		default="$(eval 'ar_test' if arg('adjustable_tfs') else 'tf2_ros' )"/>
 	<!-- eval needs to be alone... -->
 	<!-- not working just yet -->
@@ -23,10 +31,20 @@
 	<group ns="ik">
 		<!-- 3 goes to the middle of the foot and is always a fixed transform from a bone in the foot and the center of that foot-->
 		<node name="rviz" pkg="rviz" type="rviz" args="-d $(find moticon_insoles)/insole_test.rviz" />
+		<!-- 3 (from model): publishes ik/<foot> -> ik/left_foot_center and ik/right_foot_center -->
+		<node if="$(arg placement_from_model)" pkg="insoles_description" type="insole_placement_from_model.py" name="insole_placement_from_model" output="screen">
+			<param name="tf_prefix"		value="$(arg tf_prefix)"/>
+			<param name="foot_left_name"	value="$(arg foot_left_name)"/>
+			<param name="foot_right_name"	value="$(arg foot_right_name)"/>
+			<param name="insole_length"	value="$(arg insole_length)"/>
+			<param name="model_file"	value="$(arg model_file)"/>
+			<param name="heel_cop1"		value="$(arg heel_cop1)"/>
+			<param name="insole_below_sole"	value="$(arg insole_below_sole)"/>
+		</node>
 		<!-- 4 is representing an IMU and if enabled will be a fixed transform-->
 		<group ns="left">
 			<!-- 3 -->
-			<node pkg="$(arg tf_publisher_pkg)" type="$(arg tf_publisher_node)" name="skeleton_foot_to_center_of_foot_broadcaster" args="$(arg half_insole_length) -$(arg insole_distance_from_foot) -$(arg insole_lateral_foot_displacement) 0 0 0 1 $(arg tf_prefix)/$(arg foot_left_name) $(arg tf_prefix)/left_foot_center" >
+			<node unless="$(arg placement_from_model)" pkg="$(arg tf_publisher_pkg)" type="$(arg tf_publisher_node)" name="skeleton_foot_to_center_of_foot_broadcaster" args="$(arg half_insole_length) -$(arg insole_distance_from_foot) -$(arg insole_lateral_foot_displacement) 0 0 0 1 $(arg tf_prefix)/$(arg foot_left_name) $(arg tf_prefix)/left_foot_center" >
 				<param name="marker_description" value = "From calcaneus to center of the foot"/>
 			</node>
 			<!-- 4 -->
@@ -36,7 +54,7 @@
 		</group>
 		<group ns="right">
 			<!-- this is always going to be present and should be a fixed transform from the calcaneus bone to the middle of the foot-->
-			<node pkg="$(arg tf_publisher_pkg)" type="$(arg tf_publisher_node)" name="skeleton_foot_to_center_of_foot_broadcaster" args="$(arg half_insole_length) -$(arg insole_distance_from_foot) $(arg insole_lateral_foot_displacement) 0 0 0 1 $(arg tf_prefix)/$(arg foot_right_name) $(arg tf_prefix)/right_foot_center" >
+			<node unless="$(arg placement_from_model)" pkg="$(arg tf_publisher_pkg)" type="$(arg tf_publisher_node)" name="skeleton_foot_to_center_of_foot_broadcaster" args="$(arg half_insole_length) -$(arg insole_distance_from_foot) $(arg insole_lateral_foot_displacement) 0 0 0 1 $(arg tf_prefix)/$(arg foot_right_name) $(arg tf_prefix)/right_foot_center" >
 				<param name="marker_description" value = "From calcaneus to center of the foot"/>
 			</node>
 			<node pkg="$(arg tf_publisher_pkg)" if="$(arg ignore_insole_imu_for_vis)" type="$(arg tf_publisher_node)" name="insole_fixed_insole_link_broadcaster" args="0 0 0 0.5 0.5 0.5 -0.5 $(arg tf_prefix)/right_foot_center $(arg tf_prefix)/right_insole" >
