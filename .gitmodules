@@ -33,7 +33,7 @@
 	url = https://github.com/CCNYRoboticsLab/imu_tools.git
 [submodule "insoles/moticon_insoles"]
 	path = insoles/moticon_insoles
-	url = https://github.com/opensimrt-ros/moticon_insoles.git
+	url = https://github.com/rosopensimrt/moticon_insoles.git
 [submodule "insoles/test_moticon_insoles"]
 	path = insoles/test_moticon_insoles
 	url = https://github.com/opensimrt-ros/test_moticon_insoles.git
@@ -60,7 +60,7 @@
 	url = https://github.com/opensimrt-ros/test_osrt_ros.git
 [submodule "ximu3_ros"]
 	path = ximu3_ros
-	url = https://github.com/opensimrt-ros/ximu3_ros.git
+	url = https://github.com/rosopensimrt/ximu3_ros.git
 [submodule "video_stream_opencv"]
 	path = video_stream_opencv
 	url = https://github.com/opensimrt-ros/video_stream_opencv.git
@@ -84,7 +84,7 @@
 	url = https://github.com/FlexBE/flexbe_app.git
 [submodule "acquisition_state_machines/acquisition_of_raw_data"]
 	path = acquisition_state_machines/acquisition_of_raw_data
-	url = https://github.com/opensimrt-ros/acquisition_of_raw_data.git
+	url = https://github.com/rosopensimrt/acquisition_of_raw_data.git
 [submodule "acquisition_state_machines/acquisition_fb_behaviors"]
 	path = acquisition_state_machines/acquisition_fb_behaviors
 	url = https://github.com/rosopensimrt/acquisition_fb_behaviors.git
