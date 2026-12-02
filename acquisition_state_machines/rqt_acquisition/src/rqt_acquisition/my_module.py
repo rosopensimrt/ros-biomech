@@ -124,6 +124,85 @@ def validate_model(model_file):
         else:
             return False
 
+## Subject weight/height from the selected model (added 2026-12-02).
+## weight: sum of the Body masses in the .osim (amputeeScale.py v2 asserts this equals
+##         the measured body weight incl. prosthesis).
+## height: an .osim has no stature, so it is taken from the amputeeScale.py output
+##         <subject>_scaling_summary.json (inputs.measurements_mm.Body_height), searched next
+##         to the model and in SCALING_SUMMARY_DIRS; else from a name like gait1992_175 -> 1.75 m.
+SCALING_SUMMARY_DIRS = ["/srv/host_data/opensim-models/workspace"]
+
+## Model type (added 2026-12-02): from the foot bodies (left calcn_l|foot_l, right calcn_r|foot_r),
+## looked up in acquisition_of_raw_data/config/model_types.yaml -> imu_yaml_file, imu_list, feet.
+def load_model_types():
+    import yaml
+    try:
+        path = os.path.join(rospkg.RosPack().get_path("acquisition_of_raw_data"), "config", "model_types.yaml")
+        with open(path) as f:
+            return yaml.safe_load(f)
+    except Exception as e:
+        rospy.logerr(f"could not load model_types.yaml: {e}")
+        return {}
+
+def model_type_from_bodies(body_names, model_types):
+    names = set(body_names)
+    left = "calcn_l" if "calcn_l" in names else ("foot_l" if "foot_l" in names else None)
+    right = "calcn_r" if "calcn_r" in names else ("foot_r" if "foot_r" in names else None)
+    for mtype, entry in model_types.items():
+        if list(entry.get("feet", [])) == [left, right]:
+            return mtype, entry
+    return None, None
+
+def subject_info_from_model(model_file, model_types=None):
+    """returns dict(mass, mass_source, height, height_source, model_type, foot_left_name,
+    foot_right_name, imu_yaml_file, imu_list); unknown numbers are -1, unknown strings \"\" """
+    import json
+    import xml.etree.ElementTree as ET
+    info = {"mass": -1, "mass_source": "unknown", "height": -1, "height_source": "unknown",
+            "model_type": "", "foot_left_name": "", "foot_right_name": "", "imu_yaml_file": "", "imu_list": []}
+    if not model_file or not os.path.isfile(model_file):
+        return info
+    try:
+        root = ET.parse(model_file).getroot()
+        bodies = root.findall(".//BodySet/objects/Body")
+        if bodies:
+            info["mass"] = sum(float(b.findtext("mass", "0")) for b in bodies)
+            info["mass_source"] = "model mass"
+        mtype, entry = model_type_from_bodies([b.get("name") for b in bodies], model_types or {})
+        if mtype:
+            info.update(model_type=mtype, foot_left_name=entry["feet"][0], foot_right_name=entry["feet"][1],
+                        imu_yaml_file=entry["imu_yaml_file"], imu_list=list(entry["imu_list"]))
+        else:
+            rospy.logwarn(f"{model_file}: unknown model type (foot bodies not in model_types.yaml)")
+    except Exception as e:
+        rospy.logwarn(f"could not read bodies from {model_file}: {e}")
+
+    stem = os.path.splitext(os.path.basename(model_file))[0]
+    subject = re.sub(r"_Scaled$", "", stem)
+    for d in [os.path.dirname(model_file)] + SCALING_SUMMARY_DIRS:
+        summary = os.path.join(d, f"{subject}_scaling_summary.json")
+        if not os.path.isfile(summary):
+            continue
+        try:
+            with open(summary) as f:
+                inputs = json.load(f)["inputs"]
+            h_mm = inputs.get("measurements_mm", {}).get("Body_height")
+            if h_mm:
+                info["height"] = float(h_mm) / 1000.0
+                info["height_source"] = summary
+            w = inputs.get("weight_kg")
+            if w and info["mass"] > 0 and abs(float(w) - info["mass"]) > 0.5:
+                rospy.logwarn(f"{summary} says weight {w} kg but the model mass is {info['mass']:.1f} kg; using the model mass")
+            break
+        except Exception as e:
+            rospy.logwarn(f"could not read {summary}: {e}")
+    if info["height"] < 0:
+        m = re.search(r"_(\d{3})$", stem)  # e.g. height_adjusted/gait1992_175.osim
+        if m and 100 <= int(m.group(1)) <= 230:
+            info["height"] = int(m.group(1)) / 100.0
+            info["height_source"] = "model file name"
+    return info
+
 
 
 class MyPlugin(Plugin):
@@ -134,6 +213,18 @@ class MyPlugin(Plugin):
         self.setObjectName('MyPlugin')
 
         self.weight = -1
+        self.height = -1
+        self.weight_source = "unknown"
+        self.height_source = "unknown"
+        self._subject_info = subject_info_from_model("")
+        self._subject_info_model = None
+        self._subject_title = None
+        self._model_types = load_model_types()
+        self.model_type = ""
+        self.foot_left_name = ""
+        self.foot_right_name = ""
+        self.imu_yaml_file = ""
+        self.imu_list = []
         
         self.sr = rospy.Service("/rqt_acquisition/set_running", Empty, self.set_running)
         self.sw = rospy.Service("/rqt_acquisition/update_widgets", Empty, self.update_widget_states)
@@ -334,8 +425,34 @@ class MyPlugin(Plugin):
             self.set_to_params()
         self.update_widget_states()
             
+    def update_subject_from_model(self):
+        """weight/height follow the selected model; a FlexBE weight > 0 (param weight_override) wins"""
+        if self.model_path != self._subject_info_model:
+            self._subject_info_model = self.model_path
+            self._subject_info = subject_info_from_model(self.model_path, self._model_types)
+            rospy.loginfo(f"subject info from {self.model_path}: {self._subject_info}")
+        try:
+            override = float(rospy.get_param(f"/{self.my_namespace}/weight_override", 0) or 0)
+        except (TypeError, ValueError):
+            override = 0
+        if override > 0:
+            self.weight, self.weight_source = override, "FlexBE override"
+        else:
+            self.weight, self.weight_source = self._subject_info["mass"], self._subject_info["mass_source"]
+        self.height, self.height_source = self._subject_info["height"], self._subject_info["height_source"]
+        for key in ("model_type", "foot_left_name", "foot_right_name", "imu_yaml_file", "imu_list"):
+            setattr(self, key, self._subject_info[key])
+        w = f"{self.weight:.1f} kg ({self.weight_source})" if self.weight > 0 else "weight unknown"
+        h = f"{self.height:.2f} m" if self.height > 0 else "height unknown"
+        title = f"Model stuff  |  {self.model_type or 'UNKNOWN model type'}  |  subject: {w}, {h}"
+        if title != self._subject_title:
+            self._subject_title = title
+            self._widget.model_group.setTitle(title)
+            self._widget.model_group.setToolTip(f"weight from: {self.weight_source}\nheight from: {self.height_source}")
+
     def set_to_params(self):
         rospy.loginfo("set_to_params")
+        self.update_subject_from_model()
         the_params = {  "model_path"        :self.model_path,
                         "lib_path"          :self.lib_path,
                         "activity_name"     :self.activity_name,
@@ -343,7 +460,15 @@ class MyPlugin(Plugin):
                         "session_num"       :self.session_num,
                         "save_path"         :self.save_path,
                         "description_text"  :self.description_text,
-                        "weight"            :self.weight}
+                        "weight"            :self.weight,
+                        "weight_source"     :self.weight_source,
+                        "height"            :self.height,
+                        "height_source"     :self.height_source,
+                        "model_type"        :self.model_type,
+                        "foot_left_name"    :self.foot_left_name,
+                        "foot_right_name"   :self.foot_right_name,
+                        "imu_yaml_file"     :self.imu_yaml_file,
+                        "imu_list"          :self.imu_list}
 
         rospy.logdebug(the_params)
         for key, value in the_params.items():
